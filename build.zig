@@ -208,9 +208,9 @@ fn emitPart(buf: *std.ArrayList(u8), gpa: std.mem.Allocator, comptime part: u8, 
     buf.appendSlice(gpa, "                const dur_ex: i96 = if (USE_TIMER) (std.Io.Timestamp.now(io, .awake).nanoseconds - start_ex) else 0;\n") catch unreachable;
     buf.appendSlice(gpa, "                const pre_ex = if (USE_COLOR) COLOR_GREEN else \"\";\n") catch unreachable;
     buf.appendSlice(gpa, "                const post_ex = if (USE_COLOR) COLOR_RESET else \"\";\n") catch unreachable;
-    buf.print(gpa, "                std.debug.print(\"{{s}}[{d}/{s} example]{{s}} {{s}}\\n ╰─ ⏱ {{d}} ns\\n\", .{{pre_ex, post_ex, res_ex, dur_ex}});\n", .{ d, part_str }) catch unreachable;
+    buf.print(gpa, "                std.debug.print(\"{{s}}[{d}.{s} example]{{s}} {{s}}\\n ╰─ ⏱ {{d}} ns\\n\", .{{pre_ex, post_ex, res_ex, dur_ex}});\n", .{ d, part_str }) catch unreachable;
     buf.print(gpa, "            }} else |err| {{\n", .{}) catch unreachable;
-    buf.print(gpa, "                std.debug.print(\"[{d}/{s} example] skipped: {{}}\\n\", .{{err}});\n", .{ d, part_str }) catch unreachable;
+    buf.print(gpa, "                std.debug.print(\"[{d}.{s} example] skipped: {{}}\\n\", .{{err}});\n", .{ d, part_str }) catch unreachable;
     buf.appendSlice(gpa, "            }\n") catch unreachable;
     buf.appendSlice(gpa, "        }\n") catch unreachable;
     buf.appendSlice(gpa, "        if (RUN_REAL) {\n") catch unreachable;
@@ -219,7 +219,7 @@ fn emitPart(buf: *std.ArrayList(u8), gpa: std.mem.Allocator, comptime part: u8, 
     buf.appendSlice(gpa, "            const dur: i96 = if (USE_TIMER) (std.Io.Timestamp.now(io, .awake).nanoseconds - start) else 0;\n") catch unreachable;
     buf.appendSlice(gpa, "            const pre = if (USE_COLOR) COLOR_RED else \"\";\n") catch unreachable;
     buf.appendSlice(gpa, "            const post = if (USE_COLOR) COLOR_RESET else \"\";\n") catch unreachable;
-    buf.print(gpa, "            std.debug.print(\"{{s}}[{d}/{s} input]{{s}} {{s}}\\n ╰─ ⏱ {{d}} ns\\n\", .{{pre, post, res, dur}});\n", .{ d, part_str }) catch unreachable;
+    buf.print(gpa, "            std.debug.print(\"{{s}}[{d}.{s} input]{{s}} {{s}}\\n ╰─ ⏱ {{d}} ns\\n\", .{{pre, post, res, dur}});\n", .{ d, part_str }) catch unreachable;
     buf.appendSlice(gpa, "        }\n") catch unreachable;
     buf.appendSlice(gpa, "    }\n\n") catch unreachable;
 }
