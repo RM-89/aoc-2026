@@ -154,16 +154,21 @@ fn buildRunnerSource(gpa: std.mem.Allocator, year: []const u8, days: []usize, us
     const run_example = std.mem.eql(u8, input_opt, "example") or std.mem.eql(u8, input_opt, "both");
     const run_real = std.mem.eql(u8, input_opt, "real") or std.mem.eql(u8, input_opt, "both");
 
-    buf.appendSlice(gpa, "const std = @import(\"std\");\n\n") catch unreachable;
+    buf.appendSlice(gpa, "const std = @import(\"std\");\nconst builtin = @import(\"builtin\");\n\n") catch unreachable;
     buf.print(gpa, "const USE_TIMER: bool = {};\n", .{use_timer}) catch unreachable;
     buf.print(gpa, "const USE_COLOR: bool = {};\n", .{use_color}) catch unreachable;
     buf.appendSlice(gpa, "const COLOR_RED = \"\\x1b[31m\";\nconst COLOR_GREEN = \"\\x1b[32m\";\nconst COLOR_RESET = \"\\x1b[0m\";\n\n") catch unreachable;
     buf.print(gpa, "const RUN_EXAMPLE: bool = {};\n", .{run_example}) catch unreachable;
     buf.print(gpa, "const RUN_REAL: bool = {};\n\n", .{run_real}) catch unreachable;
+    buf.appendSlice(gpa, "extern \"kernel32\" fn SetConsoleOutputCP(u32) callconv(.winapi) i32;\n\n") catch unreachable;
 
     buf.appendSlice(gpa, "pub fn main(init: std.process.Init) !void {\n") catch unreachable;
     buf.appendSlice(gpa, "    const io = init.io;\n") catch unreachable;
-    buf.appendSlice(gpa, "    const gpa = init.gpa;\n\n") catch unreachable;
+    buf.appendSlice(gpa, "    const gpa = init.gpa;\n") catch unreachable;
+    buf.appendSlice(gpa, "    const os_tag = @import(\"builtin\").os.tag;\n") catch unreachable;
+    buf.appendSlice(gpa, "    if (os_tag == .windows) {\n") catch unreachable;
+    buf.appendSlice(gpa, "        _ = SetConsoleOutputCP(65001);\n") catch unreachable;
+    buf.appendSlice(gpa, "    }\n\n") catch unreachable;
 
     if (days.len == 0) {
         buf.appendSlice(gpa, "    _ = gpa;\n\n") catch unreachable;
