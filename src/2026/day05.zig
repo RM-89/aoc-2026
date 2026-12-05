@@ -60,6 +60,11 @@ fn parse(input: []const u8, buffer: *[9]Button) []Button {
     return buffer[0..n];
 }
 
+fn countDigits(value: u32) u32 {
+    if (value == 0) return 1;
+    return std.math.log10_int(value) + 1;
+}
+
 fn pressButton(button: Button, value: u32) u32 {
     var v = value;
 
@@ -78,14 +83,18 @@ fn pressButton(button: Button, value: u32) u32 {
             var result: u32 = 0;
             var place: u32 = 1;
 
-            while (v != 0) {
-                const d: u8 = @intCast(v % 10);
-                v /= 10;
-                result += @as(u32, if (d == button.a) button.b else d) * place;
-                place *= 10;
-            }
+            if (v == 0 and button.a == 0) {
+                v = button.b;
+            } else {
+                while (v != 0) {
+                    const d: u8 = @intCast(v % 10);
+                    v /= 10;
+                    result += @as(u32, if (d == button.a) button.b else d) * place;
+                    place *= 10;
+                }
 
-            v = result;
+                v = result;
+            }
         },
         Op.Octal => {
             var result: u32 = 0;
@@ -104,68 +113,56 @@ fn pressButton(button: Button, value: u32) u32 {
         },
     }
 
-    return v;
+    return if (countDigits(v) > 4) value else v;
 }
 
-pub fn part1(input: []const u8) ![]const u8 {
+fn solve(input: []const u8, max_presses: usize) !u32 {
     var buffer: [9]Button = undefined;
     const buttons = parse(input, &buffer);
 
     const allocator = std.heap.page_allocator;
-    var set = std.AutoHashMap(u32, void).init(allocator);
-    defer set.deinit();
+    var all = std.AutoHashMap(u32, void).init(allocator);
+    defer all.deinit();
 
-    try set.ensureTotalCapacity(256);
-    try set.put(0, {});
+    try all.ensureTotalCapacity(1024);
+    try all.put(0, {});
 
-    for (1..4) |len| {
-        switch (len) {
-            1 => {
-                for (0..buttons.len) |i| {
-                    var value: u32 = 0;
-                    value = pressButton(buttons[i], value);
-                    try set.put(value, {});
+    // frontier contains the values reachable at the current depth
+    var frontier = try std.ArrayList(u32).initCapacity(allocator, 16);
+    defer frontier.deinit(allocator);
+    try frontier.append(allocator, 0);
+
+    for (1..max_presses + 1) |_| {
+        var next_frontier = try std.ArrayList(u32).initCapacity(allocator, 16);
+
+        for (frontier.items) |value| {
+            for (buttons) |btn| {
+                const new_value = pressButton(btn, value);
+                if (all.get(new_value)) |_| {
+                    continue;
                 }
-            },
-            2 => {
-                for (0..buttons.len) |i| {
-                    for (0..buttons.len) |j| {
-                        var value: u32 = 0;
-                        value = pressButton(buttons[i], value);
-                        value = pressButton(buttons[j], value);
-                        try set.put(value, {});
-                    }
-                }
-            },
-            3 => {
-                for (0..buttons.len) |i| {
-                    for (0..buttons.len) |j| {
-                        for (0..buttons.len) |k| {
-                            var value: u32 = 0;
-                            value = pressButton(buttons[i], value);
-                            value = pressButton(buttons[j], value);
-                            value = pressButton(buttons[k], value);
-                            try set.put(value, {});
-                        }
-                    }
-                }
-            },
-            else => {},
+                try all.put(new_value, {});
+                try next_frontier.append(allocator, new_value);
+            }
         }
+
+        frontier.deinit(allocator);
+        frontier = next_frontier;
+
+        if (frontier.items.len == 0) break;
     }
 
     var result: u32 = 0;
-    var it = set.keyIterator();
-    std.debug.print("{d} values\n", .{set.len});
-    while (it.next()) |key_ptr| {
-        result += key_ptr.*;
-    }
+    var it = all.keyIterator();
+    while (it.next()) |key_ptr| result += key_ptr.*;
 
-    return std.fmt.bufPrint(&buf, "{d}", .{result}) catch "error";
+    return result;
+}
+
+pub fn part1(input: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(&buf, "{d}", .{try solve(input, 3)}) catch "error";
 }
 
 pub fn part2(input: []const u8) ![]const u8 {
-    _ = input;
-    // Your solution here
-    return std.fmt.bufPrint(&buf, "not implemented: {d}", .{0}) catch "error";
+    return std.fmt.bufPrint(&buf, "{d}", .{try solve(input, 99)}) catch "error";
 }
