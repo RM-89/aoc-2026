@@ -1,11 +1,12 @@
 const std = @import("std");
 
 var buf: [2048]u8 = undefined;
+var pw_buf: [16]u8 = undefined;
 
 const Parameters = struct {
     seed: []const u8 = "",
-    start: u32 = 0,
-    length: u32 = 0,
+    start: u64 = 0,
+    length: u64 = 0,
 };
 
 const PrefixSeed: []const u8 = "Seed:";
@@ -22,10 +23,10 @@ fn parse(input: []const u8) !Parameters {
             const seed = std.mem.trim(u8, trimmed[PrefixSeed.len..], " \t");
             params.seed = seed;
         } else if (std.mem.startsWith(u8, trimmed, PrefixStart)) {
-            const start = try std.fmt.parseInt(u32, std.mem.trim(u8, trimmed[PrefixStart.len..], " \t"), 10);
+            const start = try std.fmt.parseInt(u64, std.mem.trim(u8, trimmed[PrefixStart.len..], " \t"), 10);
             params.start = start;
         } else if (std.mem.startsWith(u8, trimmed, PrefixLength)) {
-            const length = try std.fmt.parseInt(u32, std.mem.trim(u8, trimmed[PrefixLength.len..], " \t"), 10);
+            const length = try std.fmt.parseInt(u64, std.mem.trim(u8, trimmed[PrefixLength.len..], " \t"), 10);
             params.length = length;
         }
     }
@@ -33,15 +34,40 @@ fn parse(input: []const u8) !Parameters {
     return params;
 }
 
-pub fn part1(input: []const u8) ![]const u8 {
-    const params = try parse(input);
-    std.debug.print("{any}\n", .{params});
+fn gauss(n: u64) u64 {
+    return n * (n + 1) / 2;
+}
 
-    return std.fmt.bufPrint(&buf, "not implemented: {d}", .{0}) catch "error";
+fn find(seed: []const u8, index: u64) u8 {
+    const len: u64 = seed.len;
+    var i = index;
+
+    while (i > len) {
+        var n: u64 = 1;
+        while (len + gauss(n) < i) n += 1;
+        i = 2 * n + len + gauss(n - 1) - i;
+    }
+
+    return seed[i - 1];
+}
+
+fn solve(input: []const u8, offset: u64) ![]const u8 {
+    const params = try parse(input);
+
+    const length: usize = @intCast(params.length);
+    for (0..length) |i| {
+        pw_buf[i] = find(params.seed, params.start + offset + i);
+    }
+
+    return pw_buf[0..length];
+}
+
+pub fn part1(input: []const u8) ![]const u8 {
+    const password = try solve(input, 0);
+    return std.fmt.bufPrint(&buf, "{s}", .{password}) catch "error";
 }
 
 pub fn part2(input: []const u8) ![]const u8 {
-    _ = input;
-    // Your solution here
-    return std.fmt.bufPrint(&buf, "not implemented: {d}", .{0}) catch "error";
+    const password = try solve(input, 100000000000000);
+    return std.fmt.bufPrint(&buf, "{s}", .{password}) catch "error";
 }
