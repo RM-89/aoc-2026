@@ -2,6 +2,12 @@ const std = @import("std");
 
 var buf: [2048]u8 = undefined;
 
+const max_robots = 12;
+
+const State = [max_robots]Vec2;
+
+const Direction = enum { N, E, S, W };
+
 const Vec2 = struct {
     x: usize,
     y: usize,
@@ -15,12 +21,12 @@ const Vec2 = struct {
 
 const Connection = struct {
     cost: f64,
-    from: Vec2,
-    to: Vec2,
+    from: State,
+    to: State,
 };
 
 const CellRecord = struct {
-    position: Vec2,
+    state: State,
     connection: ?Connection,
     cost_so_far: f64,
     estimated_total_cost: f64,
@@ -54,59 +60,66 @@ const Region = struct {
     fn isPassable(self: *const Region, x: usize, y: usize) bool {
         if (y >= self.map.items.len or x >= self.map.items[y].len) return false;
         return switch (self.map.items[y][x]) {
-            '.', 'S' => true,
+            '.', '@', 'S' => true,
             else => false,
         };
     }
 
-    fn getConnections(self: *const Region, allocator: std.mem.Allocator, from: Vec2) ![]Connection {
+    fn step(self: *const Region, from: Vec2, dir: Direction) Vec2 {
+        var to = from;
+        switch (dir) {
+            .N => to.y -|= 1,
+            .E => to.x += 1,
+            .S => to.y += 1,
+            .W => to.x -|= 1,
+        }
+        return if (self.isPassable(to.x, to.y)) to else from;
+    }
+
+    fn getConnections(self: *const Region, allocator: std.mem.Allocator, from: State, count: usize) ![]Connection {
         var connections: std.ArrayList(Connection) = .empty;
         errdefer connections.deinit(allocator);
 
-        const candidates = [_]?Vec2{
-            if (from.y > 0) .{ .x = from.x, .y = from.y - 1 } else null,
-            .{ .x = from.x + 1, .y = from.y },
-            .{ .x = from.x, .y = from.y + 1 },
-            if (from.x > 0) .{ .x = from.x - 1, .y = from.y } else null,
-        };
-
-        for (candidates) |candidate| {
-            const to = candidate orelse continue;
-            if (!self.isPassable(to.x, to.y)) continue;
+        for (std.enums.values(Direction)) |dir| {
+            var to = from;
+            for (to[0..count]) |*position| position.* = self.step(position.*, dir);
+            if (std.meta.eql(to, from)) continue; // nobody moved
             try connections.append(allocator, .{ .cost = 1, .from = from, .to = to });
         }
 
         return connections.toOwnedSlice(allocator);
     }
 
-    pub fn findPath(self: *const Region, allocator: std.mem.Allocator, robot: usize, goal: usize) !?[]Connection {
-        const start_position = self.robot_positions.items[robot];
-        const goal_position = self.goal_positions.items[goal];
+    pub fn findPath(self: *const Region, allocator: std.mem.Allocator, starts: []const Vec2, goals: []const Vec2) !?[]Connection {
+        const count = starts.len;
 
-        const start: CellRecord = .{
-            .position = start_position,
+        var start_state: State = @splat(.{ .x = 0, .y = 0 });
+        @memcpy(start_state[0..count], starts);
+
+        const start_record: CellRecord = .{
+            .state = start_state,
             .connection = null,
             .cost_so_far = 0,
-            .estimated_total_cost = start_position.manhattanDistance(goal_position),
+            .estimated_total_cost = getHeuristicFor(start_state[0..count], goals),
         };
 
         var queue: std.PriorityQueue(CellRecord, void, CellRecord.compare) = .empty;
         defer queue.deinit(allocator);
 
-        var open: std.AutoHashMapUnmanaged(Vec2, CellRecord) = .empty;
+        var open: std.AutoHashMapUnmanaged(State, CellRecord) = .empty;
         defer open.deinit(allocator);
 
-        var closed: std.AutoHashMapUnmanaged(Vec2, CellRecord) = .empty;
+        var closed: std.AutoHashMapUnmanaged(State, CellRecord) = .empty;
         defer closed.deinit(allocator);
 
-        try queue.push(allocator, start);
-        try open.put(allocator, start.position, start);
+        try queue.push(allocator, start_record);
+        try open.put(allocator, start_record.state, start_record);
 
         while (queue.pop()) |current| {
-            const latest = open.get(current.position) orelse continue;
+            const latest = open.get(current.state) orelse continue;
             if (current.cost_so_far > latest.cost_so_far) continue;
 
-            if (std.meta.eql(current.position, goal_position)) {
+            if (haveReachedGoals(current.state[0..count], goals)) {
                 var path: std.ArrayList(Connection) = .empty;
                 errdefer path.deinit(allocator);
 
@@ -120,42 +133,61 @@ const Region = struct {
                 return try path.toOwnedSlice(allocator);
             }
 
-            const connections = try self.getConnections(allocator, current.position);
+            const connections = try self.getConnections(allocator, current.state, count);
             defer allocator.free(connections);
 
             for (connections) |connection| {
-                const end_position = connection.to;
+                const end_state = connection.to;
                 const cost = current.cost_so_far + connection.cost;
                 var heuristic: f64 = undefined;
 
-                if (closed.get(end_position)) |record| {
+                if (closed.get(end_state)) |record| {
                     if (record.cost_so_far <= cost) continue;
-                    _ = closed.remove(end_position);
+                    _ = closed.remove(end_state);
                     heuristic = record.estimated_total_cost - record.cost_so_far;
-                } else if (open.get(end_position)) |record| {
+                } else if (open.get(end_state)) |record| {
                     if (record.cost_so_far <= cost) continue;
                     heuristic = record.estimated_total_cost - record.cost_so_far;
                 } else {
-                    heuristic = end_position.manhattanDistance(goal_position);
+                    heuristic = getHeuristicFor(end_state[0..count], goals);
                 }
 
                 const end_record: CellRecord = .{
-                    .position = end_position,
+                    .state = end_state,
                     .connection = connection,
                     .cost_so_far = cost,
                     .estimated_total_cost = cost + heuristic,
                 };
-                try open.put(allocator, end_position, end_record);
+                try open.put(allocator, end_state, end_record);
                 try queue.push(allocator, end_record);
             }
 
-            _ = open.remove(current.position);
-            try closed.put(allocator, current.position, current);
+            _ = open.remove(current.state);
+            try closed.put(allocator, current.state, current);
         }
 
         return null;
     }
 };
+
+fn haveReachedGoals(robots: []const Vec2, goals: []const Vec2) bool {
+    for (robots) |robot| {
+        for (goals) |goal| {
+            if (std.meta.eql(robot, goal)) break;
+        } else return false;
+    }
+    return true;
+}
+
+fn getHeuristicFor(robots: []const Vec2, goals: []const Vec2) f64 {
+    var furthest: f64 = 0;
+    for (robots) |robot| {
+        var nearest = std.math.inf(f64);
+        for (goals) |goal| nearest = @min(nearest, robot.manhattanDistance(goal));
+        furthest = @max(furthest, nearest);
+    }
+    return furthest;
+}
 
 fn parse(allocator: std.mem.Allocator, input: []const u8) ![]Region {
     var regions: std.ArrayList(Region) = .empty;
@@ -180,7 +212,7 @@ fn parse(allocator: std.mem.Allocator, input: []const u8) ![]Region {
     return regions.toOwnedSlice(allocator);
 }
 
-pub fn part1(input: []const u8) ![]const u8 {
+fn solve(input: []const u8, broadcast: bool) ![]const u8 {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
@@ -189,11 +221,19 @@ pub fn part1(input: []const u8) ![]const u8 {
 
     var result: usize = 1;
     for (regions) |r| {
+        const robots = r.robot_positions.items;
+        const goals = r.goal_positions.items;
         var instructions: usize = 0;
-        for (0..r.robot_positions.items.len) |robot| {
-            for (0..r.goal_positions.items.len) |goal| {
-                if (try r.findPath(allocator, robot, goal)) |path| {
-                    instructions += path.len;
+
+        if (broadcast) {
+            const path = try r.findPath(allocator, robots, goals) orelse return error.NoSolution;
+            instructions = path.len;
+        } else {
+            for (0..robots.len) |robot| {
+                for (0..goals.len) |goal| {
+                    if (try r.findPath(allocator, robots[robot..][0..1], goals[goal..][0..1])) |path| {
+                        instructions += path.len;
+                    }
                 }
             }
         }
@@ -203,8 +243,10 @@ pub fn part1(input: []const u8) ![]const u8 {
     return std.fmt.bufPrint(&buf, "{d}", .{result}) catch "error";
 }
 
+pub fn part1(input: []const u8) ![]const u8 {
+    return solve(input, false);
+}
+
 pub fn part2(input: []const u8) ![]const u8 {
-    _ = input;
-    // Your solution here
-    return std.fmt.bufPrint(&buf, "not implemented: {d}", .{0}) catch "error";
+    return solve(input, true);
 }
